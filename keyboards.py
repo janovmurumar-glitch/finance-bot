@@ -93,7 +93,10 @@ def premium_period_kb(p1_days: int, p2_days: int, last_day: int) -> InlineKeyboa
                     callback_data="prem:half:2",
                 )
             ],
-            [InlineKeyboardButton(text="❌ Отмена", callback_data="cancel")],
+            [
+                InlineKeyboardButton(text="⬅️ Назад", callback_data="prem:back:mode"),
+                InlineKeyboardButton(text="❌ Отмена", callback_data="cancel"),
+            ],
         ]
     )
 
@@ -145,7 +148,10 @@ def premium_line_role_kb() -> InlineKeyboardMarkup:
             [InlineKeyboardButton(text="Специалист ГООК (ОООК)", callback_data="prem:lrole:gook")],
             [InlineKeyboardButton(text="Специалист ГООВК (ООВК)", callback_data="prem:lrole:goovk")],
             [InlineKeyboardButton(text="Старший специалист", callback_data="prem:lrole:senior_line")],
-            [InlineKeyboardButton(text="❌ Отмена", callback_data="cancel")],
+            [
+                InlineKeyboardButton(text="⬅️ Назад", callback_data="prem:back:dept"),
+                InlineKeyboardButton(text="❌ Отмена", callback_data="cancel"),
+            ],
         ]
     )
 

@@ -273,6 +273,43 @@ dp.message.outer_middleware(TrackingMiddleware())
 dp.callback_query.outer_middleware(TrackingMiddleware())
 
 
+# --- Управление активной панелью (удаление старой при переходе к новой) ---
+ACTIVE_PANELS: Dict[int, int] = {}
+
+
+async def safe_delete(message: Optional[Message]):
+    if not message:
+        return
+    try:
+        await message.delete()
+    except Exception:
+        pass
+
+
+async def show_panel(
+    chat_id: int,
+    user_id: int,
+    text: str,
+    reply_markup=None,
+    parse_mode: str = "HTML",
+) -> Message:
+    """Удаляет предыдущую открытую панель и отправляет новую."""
+    old_msg_id = ACTIVE_PANELS.pop(user_id, None)
+    if old_msg_id:
+        try:
+            await bot.delete_message(chat_id=chat_id, message_id=old_msg_id)
+        except Exception:
+            pass
+    sent = await bot.send_message(
+        chat_id=chat_id,
+        text=text,
+        reply_markup=reply_markup,
+        parse_mode=parse_mode,
+    )
+    ACTIVE_PANELS[user_id] = sent.message_id
+    return sent
+
+
 async def safe_edit(message: Message, text: str, reply_markup=None):
     try:
         await message.edit_text(text, reply_markup=reply_markup, parse_mode="HTML")
@@ -376,12 +413,13 @@ async def ask_new_month(message: Message, state: FSMContext):
     await state.clear()
     old_month = db.get_active_month(message.from_user.id)
     new_month = db.get_next_month(old_month)
-    await message.answer(
+    await show_panel(
+        message.chat.id,
+        message.from_user.id,
         f"Сейчас активен месяц: <b>{old_month}</b>\n\n"
         f"Начать новый месяц <b>{new_month}</b> с нуля?\n"
         f"<i>Все старые записи за {old_month} останутся строго сохранёнными в Supabase.</i>",
         reply_markup=kb.confirm_new_month_kb(new_month),
-        parse_mode="HTML",
     )
 
 
@@ -408,8 +446,9 @@ async def do_new_month(callback: CallbackQuery):
 @dp.callback_query(F.data == "cancel")
 async def cancel_flow(callback: CallbackQuery, state: FSMContext):
     await state.clear()
-    await safe_edit(callback.message, "Действие отменено.")
-    await callback.answer()
+    ACTIVE_PANELS.pop(callback.from_user.id, None)
+    await safe_delete(callback.message)
+    await callback.answer("Закрыто")
 
 
 # --- Доход (1–15: Зарплата / Премия KPI; 16–30/31: Аванс / Премия KPI) ---
@@ -831,11 +870,12 @@ async def start_premium_flow(message: Message, state: FSMContext, user_id: int):
         has_compliance_bonus=True,
         saved_to_income=False,
     )
-    await message.answer(
+    await show_panel(
+        message.chat.id,
+        user_id,
         "🏆 <b>Расчёт премии по KPI</b>\n\n"
         "Выберите ваш отдел:",
         reply_markup=kb.premium_dept_kb(),
-        parse_mode="HTML",
     )
 
 
@@ -923,6 +963,28 @@ async def premium_step_line_grad(message: Message, state: FSMContext):
         reply_markup=kb.premium_hours_mode_kb(),
         parse_mode="HTML",
     )
+
+
+@dp.callback_query(F.data == "prem:back:dept")
+async def premium_back_dept(callback: CallbackQuery, state: FSMContext):
+    await state.set_state(None)
+    await safe_edit(
+        callback.message,
+        "🏆 <b>Расчёт премии по KPI</b>\n\nВыберите ваш отдел:",
+        reply_markup=kb.premium_dept_kb(),
+    )
+    await callback.answer()
+
+
+@dp.callback_query(F.data == "prem:back:mode")
+async def premium_back_mode(callback: CallbackQuery, state: FSMContext):
+    await state.set_state(PremiumState.choosing_mode)
+    await safe_edit(
+        callback.message,
+        "Сколько работали в периоде — <b>Фулл?</b>",
+        reply_markup=kb.premium_hours_mode_kb(),
+    )
+    await callback.answer()
 
 
 @dp.callback_query(F.data == "prem:restart")
@@ -1347,11 +1409,12 @@ async def cmd_clear(message: Message, state: FSMContext):
     if not breakdown:
         await message.answer("У вас пока нет записей для очистки.")
         return
-    await message.answer(
+    await show_panel(
+        message.chat.id,
+        message.from_user.id,
         "🧹 <b>Очистка данных</b>\n\n"
         "Выберите месяц, который хотите очистить (удаляются только ваши записи):",
         reply_markup=kb.clear_months_kb(breakdown),
-        parse_mode="HTML",
     )
 
 
@@ -1670,10 +1733,11 @@ async def cmd_admin(message: Message, state: FSMContext):
         event="admin_open",
         content=f"Открыл /admin ({role})",
     )
-    await message.answer(
+    await show_panel(
+        message.chat.id,
+        message.from_user.id,
         render_admin_home(is_owner=is_owner),
         reply_markup=kb.admin_menu_kb(is_owner=is_owner),
-        parse_mode="HTML",
     )
 
 
